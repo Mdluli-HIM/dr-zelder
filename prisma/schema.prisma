@@ -1,0 +1,480 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  PRACTICE_MANAGER
+  RECEPTIONIST
+  PRACTITIONER
+  VISITING_SPECIALIST
+  BILLING_USER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  UNKNOWN
+}
+
+enum PatientStatus {
+  ACTIVE
+  ARCHIVED
+  DECEASED
+}
+
+enum AppointmentStatus {
+  REQUESTED
+  CONFIRMED
+  CHECKED_IN
+  IN_CONSULTATION
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum EncounterStatus {
+  DRAFT
+  COMPLETED
+  LOCKED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  REFUNDED
+  WRITTEN_OFF
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  EFT
+  MEDICAL_AID
+  OTHER
+}
+
+enum DocumentVisibility {
+  ADMIN_ONLY
+  PRACTITIONER_ONLY
+  SERVICE_TEAM
+  ALL_CLINICAL
+}
+
+enum DocumentStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum ConsentType {
+  TREATMENT
+  DATA_PROCESSING
+  DOCUMENT_SHARING
+  CIRCUMCISION
+  GUARDIAN
+}
+
+enum ConsentStatus {
+  GIVEN
+  REVOKED
+  EXPIRED
+}
+
+enum FollowUpStatus {
+  OPEN
+  COMPLETED
+  CANCELLED
+  OVERDUE
+}
+
+enum NotificationChannel {
+  SMS
+  EMAIL
+  WHATSAPP
+  SYSTEM
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id             String        @id @default(cuid())
+  name           String
+  email          String        @unique
+  passwordHash   String
+  role           UserRole
+  status         UserStatus    @default(ACTIVE)
+  practitionerId String?       @unique
+  practitioner   Practitioner? @relation(fields: [practitionerId], references: [id])
+
+  createdPatients     Patient[]     @relation("PatientCreatedBy")
+  updatedPatients     Patient[]     @relation("PatientUpdatedBy")
+  createdAppointments Appointment[] @relation("AppointmentCreatedBy")
+  createdEncounters   Encounter[]   @relation("EncounterCreatedBy")
+  uploadedDocuments   Document[]    @relation("DocumentUploadedBy")
+  auditLogs           AuditLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Practitioner {
+  id             String  @id @default(cuid())
+  title          String?
+  firstName      String
+  lastName       String
+  email          String? @unique
+  phone          String?
+  profession     String
+  specialization String?
+  practiceNumber String? @unique
+
+  isVisiting Boolean @default(false)
+  isActive   Boolean @default(true)
+
+  workingHours Json?
+
+  user         User?
+  services     ServicePractitioner[]
+  appointments Appointment[]
+  encounters   Encounter[]
+  followUps    FollowUp[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Service {
+  id                     String  @id @default(cuid())
+  name                   String
+  slug                   String  @unique
+  description            String?
+  defaultDurationMinutes Int     @default(30)
+  feeCents               Int     @default(0)
+  isActive               Boolean @default(true)
+  allowsWalkIns          Boolean @default(true)
+  requiresConsent        Boolean @default(false)
+
+  practitioners ServicePractitioner[]
+  appointments  Appointment[]
+  encounters    Encounter[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ServicePractitioner {
+  serviceId      String
+  practitionerId String
+
+  service      Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  practitioner Practitioner @relation(fields: [practitionerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([serviceId, practitionerId])
+}
+
+model Patient {
+  id            String        @id @default(cuid())
+  patientNumber String        @unique
+  status        PatientStatus @default(ACTIVE)
+
+  firstName String
+  lastName  String
+
+  idNumber    String?
+  dateOfBirth DateTime? @db.Date
+  gender      Gender    @default(UNKNOWN)
+
+  phone   String?
+  email   String?
+  address String?
+
+  emergencyContactName  String?
+  emergencyContactPhone String?
+
+  medicalAidName   String?
+  medicalAidNumber String?
+
+  guardianName  String?
+  guardianPhone String?
+
+  administrativeNotes String?
+
+  createdById String?
+  updatedById String?
+
+  createdBy User? @relation("PatientCreatedBy", fields: [createdById], references: [id])
+  updatedBy User? @relation("PatientUpdatedBy", fields: [updatedById], references: [id])
+
+  appointments  Appointment[]
+  encounters    Encounter[]
+  documents     Document[]
+  consents      Consent[]
+  payments      Payment[]
+  followUps     FollowUp[]
+  notifications Notification[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Appointment {
+  id String @id @default(cuid())
+
+  patientId      String
+  serviceId      String
+  practitionerId String?
+  createdById    String?
+
+  startAt DateTime
+  endAt   DateTime
+
+  status AppointmentStatus @default(REQUESTED)
+
+  reason        String?
+  internalNotes String?
+
+  patient      Patient       @relation(fields: [patientId], references: [id])
+  service      Service       @relation(fields: [serviceId], references: [id])
+  practitioner Practitioner? @relation(fields: [practitionerId], references: [id])
+  createdBy    User?         @relation("AppointmentCreatedBy", fields: [createdById], references: [id])
+
+  encounter     Encounter?
+  payments      Payment[]
+  consents      Consent[]
+  followUps     FollowUp[]
+  notifications Notification[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([patientId])
+  @@index([serviceId])
+  @@index([practitionerId])
+  @@index([startAt])
+  @@index([status])
+}
+
+model Encounter {
+  id String @id @default(cuid())
+
+  appointmentId  String? @unique
+  patientId      String
+  serviceId      String
+  practitionerId String
+  createdById    String?
+
+  status EncounterStatus @default(DRAFT)
+
+  chiefComplaint String?
+  clinicalNotes  String?
+  assessment     String?
+  treatmentPlan  String?
+  privateNotes   String?
+
+  followUpDate DateTime?
+
+  completedAt DateTime?
+  lockedAt    DateTime?
+
+  appointment  Appointment? @relation(fields: [appointmentId], references: [id])
+  patient      Patient      @relation(fields: [patientId], references: [id])
+  service      Service      @relation(fields: [serviceId], references: [id])
+  practitioner Practitioner @relation(fields: [practitionerId], references: [id])
+  createdBy    User?        @relation("EncounterCreatedBy", fields: [createdById], references: [id])
+
+  documents Document[]
+  followUps FollowUp[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([patientId])
+  @@index([serviceId])
+  @@index([practitionerId])
+  @@index([status])
+}
+
+model Document {
+  id String @id @default(cuid())
+
+  status     DocumentStatus @default(ACTIVE)
+  archivedAt DateTime?
+
+  patientId    String
+  encounterId  String?
+  uploadedById String?
+
+  fileName     String
+  fileUrl      String
+  mimeType     String?
+  sizeBytes    Int?
+  documentType String?
+
+  visibility DocumentVisibility @default(SERVICE_TEAM)
+
+  patient    Patient    @relation(fields: [patientId], references: [id])
+  encounter  Encounter? @relation(fields: [encounterId], references: [id])
+  uploadedBy User?      @relation("DocumentUploadedBy", fields: [uploadedById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([patientId])
+  @@index([encounterId])
+}
+
+model Consent {
+  id String @id @default(cuid())
+
+  patientId     String
+  appointmentId String?
+
+  type   ConsentType
+  status ConsentStatus @default(GIVEN)
+
+  givenAt   DateTime  @default(now())
+  revokedAt DateTime?
+
+  guardianName String?
+  notes        String?
+
+  patient     Patient      @relation(fields: [patientId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([patientId])
+  @@index([appointmentId])
+}
+
+model Payment {
+  id String @id @default(cuid())
+
+  patientId     String
+  appointmentId String?
+
+  amountCents     Int
+  amountPaidCents Int @default(0)
+  balanceCents    Int @default(0)
+
+  status PaymentStatus  @default(UNPAID)
+  method PaymentMethod?
+
+  receiptNumber String?
+  paidAt        DateTime?
+  notes         String?
+
+  patient     Patient      @relation(fields: [patientId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([patientId])
+  @@index([appointmentId])
+  @@index([status])
+}
+
+model FollowUp {
+  id String @id @default(cuid())
+
+  patientId      String
+  practitionerId String?
+  encounterId    String?
+  appointmentId  String?
+
+  dueAt DateTime
+
+  reason String
+  notes  String?
+
+  status FollowUpStatus @default(OPEN)
+
+  completedAt DateTime?
+
+  patient      Patient       @relation(fields: [patientId], references: [id])
+  practitioner Practitioner? @relation(fields: [practitionerId], references: [id])
+  encounter    Encounter?    @relation(fields: [encounterId], references: [id])
+  appointment  Appointment?  @relation(fields: [appointmentId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([patientId])
+  @@index([practitionerId])
+  @@index([dueAt])
+  @@index([status])
+}
+
+model Notification {
+  id String @id @default(cuid())
+
+  patientId     String?
+  appointmentId String?
+
+  channel NotificationChannel
+  status  NotificationStatus  @default(PENDING)
+
+  recipient String
+  subject   String?
+  body      String
+
+  scheduledAt   DateTime?
+  sentAt        DateTime?
+  failedAt      DateTime?
+  failureReason String?
+
+  patient     Patient?     @relation(fields: [patientId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([patientId])
+  @@index([appointmentId])
+  @@index([status])
+}
+
+model AuditLog {
+  id String @id @default(cuid())
+
+  userId String?
+
+  action     String
+  entityType String
+  entityId   String?
+
+  metadata Json?
+
+  ipAddress String?
+  userAgent String?
+
+  user User? @relation(fields: [userId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([createdAt])
+}

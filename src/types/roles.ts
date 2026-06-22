@@ -1,0 +1,7 @@
+export type AppUserRole =
+  | "SUPER_ADMIN"
+  | "PRACTICE_MANAGER"
+  | "RECEPTIONIST"
+  | "PRACTITIONER"
+  | "VISITING_SPECIALIST"
+  | "BILLING_USER";

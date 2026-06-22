@@ -1,0 +1,21 @@
+node_modules
+dist
+.env
+.DS_Store
+coverage
+.prisma
+
+# uploads
+uploads/*
+!uploads/.gitkeep
+!uploads/documents
+!uploads/documents/.gitkeep
+
+# logs
+logs
+*.log
+npm-debug.log*
+
+# local tooling
+.vscode/*
+!.vscode/extensions.json
